@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
+import { hasSupabaseConfig, supabase } from "./supabaseClient";
 
 type Status =
   | "Pendiente"
@@ -21,7 +22,7 @@ type Status =
 type Group = string;
 
 type PhotoRequest = {
-  id: number;
+  id: string;
   title: string;
   group: Group;
   channels: string[];
@@ -109,7 +110,7 @@ const catalog: Record<Group, string[]> = {
 
 const seedRequests: PhotoRequest[] = groups.flatMap((group, groupIndex) =>
   catalog[group].map((title, itemIndex) => ({
-    id: groupIndex * 100 + itemIndex + 1,
+    id: `seed-${groupIndex}-${itemIndex}`,
     title,
     group,
     channels: [],
@@ -119,9 +120,79 @@ const seedRequests: PhotoRequest[] = groups.flatMap((group, groupIndex) =>
   })),
 );
 
+type CampaignRow = {
+  id: string;
+  name: string;
+  brand: string | null;
+};
+
+type RequestRow = {
+  id: string;
+  campaign_id: string | null;
+  title: string;
+  group_name: string;
+  status: Status;
+  image_url: string | null;
+  sharepoint_url: string | null;
+  updated_at: string | null;
+};
+
+type ChannelRow = {
+  request_id: string;
+  channel: string;
+};
+
+type CommentRow = {
+  id: string;
+  request_id: string;
+  author: string | null;
+  body: string;
+  resolved: boolean | null;
+  created_at: string | null;
+};
+
+function formatDate(value: string | null) {
+  if (!value) return "Sin actividad";
+  return new Intl.DateTimeFormat("es-AR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function mapRowsToRequests(
+  requestRows: RequestRow[],
+  channelRows: ChannelRow[],
+  commentRows: CommentRow[],
+): PhotoRequest[] {
+  return requestRows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    group: row.group_name,
+    channels: channelRows
+      .filter((channel) => channel.request_id === row.id)
+      .map((channel) => channel.channel),
+    status: row.status,
+    image: row.image_url ?? undefined,
+    sharepointUrl: row.sharepoint_url ?? undefined,
+    updatedAt: formatDate(row.updated_at),
+    comments: commentRows
+      .filter((comment) => comment.request_id === row.id)
+      .map((comment) => ({
+        id: Number(new Date(comment.created_at ?? Date.now()).getTime()),
+        author: comment.author ?? "Admin",
+        text: comment.body,
+        createdAt: formatDate(comment.created_at),
+        resolved: Boolean(comment.resolved),
+      })),
+  }));
+}
+
 function App() {
   const [requests, setRequests] = useState(seedRequests);
   const [selectedId, setSelectedId] = useState(seedRequests[0].id);
+  const [campaignId, setCampaignId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("Todos");
   const [groupFilter, setGroupFilter] = useState("Todos");
   const [query, setQuery] = useState("");
@@ -134,8 +205,109 @@ function App() {
   const [commentDraft, setCommentDraft] = useState("");
   const [commentFocus, setCommentFocus] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(hasSupabaseConfig);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const selected = requests.find((request) => request.id === selectedId) ?? requests[0];
+
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+
+    const loadFromSupabase = async () => {
+      setIsLoading(true);
+      setSyncError(null);
+
+      try {
+        let { data: campaign, error: campaignError } = await client
+          .from("ok_foto_campaigns")
+          .select("id,name,brand")
+          .eq("name", "Hot Sale 2026")
+          .eq("brand", "Arredo")
+          .maybeSingle<CampaignRow>();
+
+        if (campaignError) throw campaignError;
+
+        if (!campaign) {
+          const { data: createdCampaign, error: createCampaignError } = await client
+            .from("ok_foto_campaigns")
+            .insert({ name: "Hot Sale 2026", brand: "Arredo" })
+            .select("id,name,brand")
+            .single<CampaignRow>();
+
+          if (createCampaignError) throw createCampaignError;
+          campaign = createdCampaign;
+        }
+
+        if (!campaign) throw new Error("No se pudo crear la campana inicial.");
+
+        const activeCampaignId = campaign.id;
+        setCampaignId(activeCampaignId);
+
+        let { data: requestRows, error: requestsError } = await client
+          .from("ok_foto_requests")
+          .select("id,campaign_id,title,group_name,status,image_url,sharepoint_url,updated_at")
+          .eq("campaign_id", activeCampaignId)
+          .order("created_at", { ascending: true })
+          .returns<RequestRow[]>();
+
+        if (requestsError) throw requestsError;
+
+        if (!requestRows || requestRows.length === 0) {
+          const { data: seededRows, error: seedError } = await client
+            .from("ok_foto_requests")
+            .insert(
+              seedRequests.map((request) => ({
+                campaign_id: activeCampaignId,
+                title: request.title,
+                group_name: request.group,
+                status: "Pendiente",
+              })),
+            )
+            .select("id,campaign_id,title,group_name,status,image_url,sharepoint_url,updated_at")
+            .returns<RequestRow[]>();
+
+          if (seedError) throw seedError;
+          requestRows = seededRows ?? [];
+        }
+
+        const requestIds = requestRows.map((request) => request.id);
+
+        const [{ data: channelRows, error: channelsError }, { data: commentRows, error: commentsError }] =
+          await Promise.all([
+            requestIds.length
+              ? client
+                  .from("ok_foto_request_channels")
+                  .select("request_id,channel")
+                  .in("request_id", requestIds)
+                  .returns<ChannelRow[]>()
+              : Promise.resolve({ data: [], error: null }),
+            requestIds.length
+              ? client
+                  .from("ok_foto_comments")
+                  .select("id,request_id,author,body,resolved,created_at")
+                  .in("request_id", requestIds)
+                  .order("created_at", { ascending: true })
+                  .returns<CommentRow[]>()
+              : Promise.resolve({ data: [], error: null }),
+          ]);
+
+        if (channelsError) throw channelsError;
+        if (commentsError) throw commentsError;
+
+        const nextRequests = mapRowsToRequests(requestRows, channelRows ?? [], commentRows ?? []);
+        setRequests(nextRequests);
+        setSelectedId(nextRequests[0]?.id ?? "");
+      } catch (error) {
+        console.error(error);
+        setSyncError("No se pudo sincronizar con Supabase. Reviso permisos o tablas.");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    void loadFromSupabase();
+  }, []);
 
   const filteredRequests = useMemo(() => {
     return requests.filter((request) => {
@@ -148,17 +320,61 @@ function App() {
     });
   }, [groupFilter, query, requests, statusFilter]);
 
-  const updateRequest = (id: number, patch: Partial<PhotoRequest>) => {
+  const updateRequest = async (id: string, patch: Partial<PhotoRequest>) => {
     setRequests((current) =>
       current.map((request) => (request.id === id ? { ...request, ...patch } : request)),
     );
+
+    if (!supabase || id.startsWith("seed-")) return;
+
+    const dbPatch: Record<string, string | null> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (patch.title !== undefined) dbPatch.title = patch.title;
+    if (patch.group !== undefined) dbPatch.group_name = patch.group;
+    if (patch.status !== undefined) dbPatch.status = patch.status;
+    if (patch.image !== undefined) dbPatch.image_url = patch.image ?? null;
+    if (patch.sharepointUrl !== undefined) dbPatch.sharepoint_url = patch.sharepointUrl ?? null;
+
+    const { error } = await supabase.from("ok_foto_requests").update(dbPatch).eq("id", id);
+    if (error) {
+      console.error(error);
+      setSyncError("No se pudo guardar el cambio en Supabase.");
+    }
+
+    if (!patch.channels) return;
+
+    const { error: deleteError } = await supabase
+      .from("ok_foto_request_channels")
+      .delete()
+      .eq("request_id", id);
+
+    if (deleteError) {
+      console.error(deleteError);
+      setSyncError("No se pudieron actualizar las etiquetas.");
+      return;
+    }
+
+    if (patch.channels.length === 0) return;
+
+    const { error: insertError } = await supabase.from("ok_foto_request_channels").insert(
+      patch.channels.map((channel) => ({
+        request_id: id,
+        channel,
+      })),
+    );
+
+    if (insertError) {
+      console.error(insertError);
+      setSyncError("No se pudieron guardar las etiquetas.");
+    }
   };
 
-  const addRequest = () => {
+  const addRequest = async () => {
     const title = draftTitle.trim() || "Nueva solicitud";
-    const id = Date.now();
+    const localId = `local-${Date.now()}`;
     const newRequest: PhotoRequest = {
-      id,
+      id: localId,
       title,
       group: draftGroup,
       channels: draftChannels,
@@ -166,8 +382,48 @@ function App() {
       sharepointUrl: draftUrl.trim() || undefined,
       updatedAt: "Sin actividad",
     };
-    setRequests((current) => [...current, newRequest]);
-    setSelectedId(id);
+    let savedRequest = newRequest;
+
+    if (supabase && campaignId) {
+      const { data, error } = await supabase
+        .from("ok_foto_requests")
+        .insert({
+          campaign_id: campaignId,
+          title,
+          group_name: draftGroup,
+          status: "Pendiente",
+          sharepoint_url: draftUrl.trim() || null,
+        })
+        .select("id,campaign_id,title,group_name,status,image_url,sharepoint_url,updated_at")
+        .single<RequestRow>();
+
+      if (error) {
+        console.error(error);
+        setSyncError("No se pudo crear la solicitud en Supabase.");
+      } else {
+        savedRequest = {
+          ...newRequest,
+          id: data.id,
+          updatedAt: formatDate(data.updated_at),
+        };
+
+        if (draftChannels.length > 0) {
+          const { error: channelsError } = await supabase.from("ok_foto_request_channels").insert(
+            draftChannels.map((channel) => ({
+              request_id: data.id,
+              channel,
+            })),
+          );
+          if (channelsError) {
+            console.error(channelsError);
+            setSyncError("La solicitud se creo, pero no se pudieron guardar las etiquetas.");
+          }
+        }
+      }
+    }
+
+    setRequests((current) => [...current, savedRequest]);
+    setSelectedId(savedRequest.id);
     setPanelMode("detail");
     setPanelOpen(true);
     setDraftTitle("");
@@ -177,29 +433,50 @@ function App() {
     setStatusFilter("Todos");
   };
 
-  const handleImage = (id: number, file?: File) => {
+  const handleImage = async (id: string, file?: File) => {
     if (!file || !file.type.startsWith("image/")) return;
+    let imageUrl = URL.createObjectURL(file);
+
+    if (supabase && !id.startsWith("seed-") && !id.startsWith("local-")) {
+      const extension = file.name.split(".").pop() ?? "jpg";
+      const filePath = `${campaignId ?? "hot-sale-2026"}/${id}/${Date.now()}.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from("ok-foto")
+        .upload(filePath, file, { upsert: true, contentType: file.type });
+
+      if (uploadError) {
+        console.error(uploadError);
+        setSyncError("No se pudo subir la foto al bucket ok-foto.");
+        return;
+      }
+
+      const { data } = supabase.storage.from("ok-foto").getPublicUrl(filePath);
+      imageUrl = data.publicUrl;
+    }
+
     updateRequest(id, {
-      image: URL.createObjectURL(file),
+      image: imageUrl,
       updatedAt: "Actualizado recien",
     });
   };
 
-  const openDetail = (id: number, focusComment = false) => {
+  const openDetail = (id: string, focusComment = false) => {
     setSelectedId(id);
     setPanelMode("detail");
     setPanelOpen(true);
     setCommentFocus(focusComment);
   };
 
-  const requestChanges = (id: number) => {
+  const requestChanges = (id: string) => {
     updateRequest(id, { status: "Pedido de cambios" });
     openDetail(id, true);
   };
 
-  const addComment = (id: number) => {
+  const addComment = async (id: string) => {
     const text = commentDraft.trim();
     if (!text) return;
+
+    const createdAt = new Date().toISOString();
 
     setRequests((current) =>
       current.map((request) =>
@@ -221,6 +498,21 @@ function App() {
           : request,
       ),
     );
+
+    if (supabase && !id.startsWith("seed-") && !id.startsWith("local-")) {
+      const { error } = await supabase.from("ok_foto_comments").insert({
+        request_id: id,
+        author: "Admin",
+        body: text,
+        created_at: createdAt,
+      });
+
+      if (error) {
+        console.error(error);
+        setSyncError("No se pudo guardar el comentario en Supabase.");
+      }
+    }
+
     setCommentDraft("");
   };
 
@@ -248,6 +540,9 @@ function App() {
           />
         </label>
       </header>
+
+      {isLoading ? <div className="sync-banner">Sincronizando con Supabase...</div> : null}
+      {syncError ? <div className="sync-banner error">{syncError}</div> : null}
 
       <section className="campaign-bar">
         <div>
@@ -510,7 +805,7 @@ function CreateRequestPanel({
         <DropZone
           compact
           request={{
-            id: 0,
+            id: "preview",
             title: title || "Nueva solicitud",
             group,
             channels,
