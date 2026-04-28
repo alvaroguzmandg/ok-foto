@@ -455,6 +455,12 @@ button {
   background: #fff4ed;
 }
 
+.dropzone.disabled,
+.upload-line.disabled {
+  opacity: 0.68;
+  cursor: wait;
+}
+
 .dropzone strong {
   color: #424b5b;
 }
@@ -512,6 +518,7 @@ button {
 }
 
 .detail-media {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 390px;
@@ -620,6 +627,39 @@ button {
   color: #4b5563;
   font-weight: 800;
   cursor: pointer;
+}
+
+.upload-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  background: rgba(17, 23, 25, 0.7);
+  color: #fff;
+  text-align: center;
+}
+
+.upload-overlay strong {
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.spinner {
+  width: 34px;
+  height: 34px;
+  border: 3px solid rgba(255, 255, 255, 0.36);
+  border-top-color: #fff;
+  border-radius: 999px;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .comments,

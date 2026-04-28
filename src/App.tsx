@@ -207,6 +207,7 @@ function App() {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(hasSupabaseConfig);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [uploadingIds, setUploadingIds] = useState<string[]>([]);
 
   const selected = requests.find((request) => request.id === selectedId) ?? requests[0];
 
@@ -435,29 +436,35 @@ function App() {
 
   const handleImage = async (id: string, file?: File) => {
     if (!file || !file.type.startsWith("image/")) return;
+    setUploadingIds((current) => [...new Set([...current, id])]);
+    setSyncError(null);
     let imageUrl = URL.createObjectURL(file);
 
-    if (supabase && !id.startsWith("seed-") && !id.startsWith("local-")) {
-      const extension = file.name.split(".").pop() ?? "jpg";
-      const filePath = `${campaignId ?? "hot-sale-2026"}/${id}/${Date.now()}.${extension}`;
-      const { error: uploadError } = await supabase.storage
-        .from("ok-foto")
-        .upload(filePath, file, { upsert: true, contentType: file.type });
+    try {
+      if (supabase && !id.startsWith("seed-") && !id.startsWith("local-")) {
+        const extension = file.name.split(".").pop() ?? "jpg";
+        const filePath = `${campaignId ?? "hot-sale-2026"}/${id}/${Date.now()}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from("ok-foto")
+          .upload(filePath, file, { upsert: true, contentType: file.type });
 
-      if (uploadError) {
-        console.error(uploadError);
-        setSyncError("No se pudo subir la foto al bucket ok-foto.");
-        return;
+        if (uploadError) {
+          console.error(uploadError);
+          setSyncError("No se pudo subir la foto al bucket ok-foto.");
+          return;
+        }
+
+        const { data } = supabase.storage.from("ok-foto").getPublicUrl(filePath);
+        imageUrl = data.publicUrl;
       }
 
-      const { data } = supabase.storage.from("ok-foto").getPublicUrl(filePath);
-      imageUrl = data.publicUrl;
+      await updateRequest(id, {
+        image: imageUrl,
+        updatedAt: "Actualizado recien",
+      });
+    } finally {
+      setUploadingIds((current) => current.filter((uploadingId) => uploadingId !== id));
     }
-
-    updateRequest(id, {
-      image: imageUrl,
-      updatedAt: "Actualizado recien",
-    });
   };
 
   const openDetail = (id: string, focusComment = false) => {
@@ -636,6 +643,7 @@ function App() {
                       onApprove={() => updateRequest(request.id, { status: "Aprobada" })}
                       onChangeRequest={() => requestChanges(request.id)}
                       onImage={(file) => handleImage(request.id, file)}
+                      isUploading={uploadingIds.includes(request.id)}
                     />
                   ))}
                 </div>
@@ -672,6 +680,7 @@ function App() {
             onClose={() => setPanelOpen(false)}
             onPreview={() => selected.image && setPreviewImage(selected.image)}
             onImage={(file) => handleImage(selected.id, file)}
+            isUploading={uploadingIds.includes(selected.id)}
             onUpdate={(patch) => updateRequest(selected.id, patch)}
           />
         )}
@@ -839,6 +848,7 @@ function DetailPanel({
   onClose,
   onPreview,
   onImage,
+  isUploading,
   onUpdate,
 }: {
   selected: PhotoRequest;
@@ -850,6 +860,7 @@ function DetailPanel({
   onClose: () => void;
   onPreview: () => void;
   onImage: (file?: File) => void;
+  isUploading: boolean;
   onUpdate: (patch: Partial<PhotoRequest>) => void;
 }) {
   const commentRef = useRef<HTMLTextAreaElement>(null);
@@ -871,6 +882,7 @@ function DetailPanel({
         ) : (
           <DropZone request={selected} onImage={onImage} />
         )}
+        {isUploading ? <UploadOverlay label="Cargando foto..." /> : null}
       </div>
 
       <div className="detail-content">
@@ -920,12 +932,13 @@ function DetailPanel({
           Ver en SharePoint
         </a>
 
-        <label className="upload-line">
+        <label className={`upload-line ${isUploading ? "disabled" : ""}`}>
           <Upload size={16} />
-          Reemplazar foto
+          {isUploading ? "Cargando foto..." : "Reemplazar foto"}
           <input
             type="file"
             accept="image/*"
+            disabled={isUploading}
             onChange={(event) => onImage(event.target.files?.[0])}
           />
         </label>
@@ -1031,6 +1044,7 @@ function PhotoCard({
   onApprove,
   onChangeRequest,
   onImage,
+  isUploading,
 }: {
   request: PhotoRequest;
   selected: boolean;
@@ -1038,6 +1052,7 @@ function PhotoCard({
   onApprove: () => void;
   onChangeRequest: () => void;
   onImage: (file?: File) => void;
+  isUploading: boolean;
 }) {
   return (
     <article className={`photo-card ${selected ? "selected" : ""}`} onClick={onSelect}>
@@ -1045,9 +1060,10 @@ function PhotoCard({
         {request.image ? (
           <img src={request.image} alt={request.title} />
         ) : (
-          <DropZone request={request} onImage={onImage} compact />
+          <DropZone request={request} onImage={onImage} compact disabled={isUploading} />
         )}
         <StatusBadge status={request.status} />
+        {isUploading ? <UploadOverlay label="Cargando..." /> : null}
       </div>
 
       <div className="card-body">
@@ -1084,29 +1100,36 @@ function DropZone({
   request,
   onImage,
   compact,
+  disabled,
 }: {
   request: PhotoRequest;
   onImage: (file?: File) => void;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const [dragging, setDragging] = useState(false);
 
   const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (disabled) return;
     setDragging(false);
     onImage(event.dataTransfer.files[0]);
   };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (disabled) return;
     onImage(event.target.files?.[0]);
   };
 
   return (
     <label
-      className={`dropzone ${compact ? "compact" : ""} ${dragging ? "dragging" : ""}`}
+      className={`dropzone ${compact ? "compact" : ""} ${dragging ? "dragging" : ""} ${
+        disabled ? "disabled" : ""
+      }`}
       onDragOver={(event) => {
         event.preventDefault();
+        if (disabled) return;
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
@@ -1115,8 +1138,17 @@ function DropZone({
       <ImagePlus size={compact ? 36 : 44} />
       <strong>Arrastrar foto</strong>
       <span>{request.title}</span>
-      <input type="file" accept="image/*" onChange={handleChange} />
+      <input type="file" accept="image/*" disabled={disabled} onChange={handleChange} />
     </label>
+  );
+}
+
+function UploadOverlay({ label }: { label: string }) {
+  return (
+    <div className="upload-overlay">
+      <span className="spinner" />
+      <strong>{label}</strong>
+    </div>
   );
 }
 
