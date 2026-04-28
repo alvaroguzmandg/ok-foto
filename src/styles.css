@@ -249,6 +249,34 @@ button {
   min-width: 0;
 }
 
+.board-tools {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.board-tools label {
+  display: grid;
+  gap: 6px;
+  min-width: min(320px, 100%);
+}
+
+.board-tools span {
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.board-tools input {
+  min-height: 38px;
+  border: 1px solid #dfe5ee;
+  outline: 0;
+  padding: 0 12px;
+}
+
 .group-section {
   display: grid;
   gap: 18px;
@@ -257,10 +285,28 @@ button {
   padding: 18px;
 }
 
+.group-section.collapsed {
+  gap: 0;
+}
+
 .group-title {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.collapse-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  color: #4b5563;
+}
+
+.group-section.collapsed .collapse-button svg {
+  transform: rotate(-90deg);
 }
 
 .group-title h2 {
@@ -279,6 +325,43 @@ button {
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
+}
+
+.group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.group-actions button {
+  min-height: 30px;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  color: #4b5563;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.group-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.empty-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px dashed #c8d0dc;
+  background: #fff;
+  padding: 18px;
+}
+
+.empty-group p {
+  margin: 0;
+  color: #6b7280;
 }
 
 .card-grid {
@@ -365,6 +448,39 @@ button {
   margin: 0;
   font-size: 17px;
   line-height: 1.25;
+}
+
+.card-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.card-title-row button,
+.title-editor button {
+  min-height: 28px;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  color: #4b5563;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.title-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.title-editor input {
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid #ff8a55;
+  outline: 0;
+  padding: 0 9px;
+  font-weight: 750;
 }
 
 .channel-list {

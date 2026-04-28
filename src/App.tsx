@@ -208,8 +208,27 @@ function App() {
   const [isLoading, setIsLoading] = useState(hasSupabaseConfig);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [uploadingIds, setUploadingIds] = useState<string[]>([]);
+  const [groupOrder, setGroupOrder] = useState<Group[]>(() => {
+    try {
+      const stored = window.localStorage.getItem("ok-foto-group-order");
+      return stored ? JSON.parse(stored) : groups;
+    } catch {
+      return groups;
+    }
+  });
+  const [collapsedGroups, setCollapsedGroups] = useState<Group[]>([]);
+  const [newGroupName, setNewGroupName] = useState("");
 
   const selected = requests.find((request) => request.id === selectedId) ?? requests[0];
+
+  const boardGroups = useMemo(() => {
+    const requestGroups = Array.from(new Set(requests.map((request) => request.group)));
+    return [...groupOrder, ...requestGroups.filter((group) => !groupOrder.includes(group))];
+  }, [groupOrder, requests]);
+
+  useEffect(() => {
+    window.localStorage.setItem("ok-foto-group-order", JSON.stringify(groupOrder));
+  }, [groupOrder]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -434,6 +453,38 @@ function App() {
     setStatusFilter("Todos");
   };
 
+  const openCreateRequest = (group?: Group) => {
+    setDraftGroup(group ?? (groupFilter !== "Todos" ? groupFilter : "MOMENTOS"));
+    setPanelMode("create");
+    setPanelOpen(true);
+  };
+
+  const createGroup = () => {
+    const groupName = newGroupName.trim().toUpperCase();
+    if (!groupName || boardGroups.includes(groupName)) return;
+    setGroupOrder((current) => [...current, groupName]);
+    setCollapsedGroups((current) => current.filter((group) => group !== groupName));
+    setGroupFilter(groupName);
+    setNewGroupName("");
+  };
+
+  const toggleGroup = (group: Group) => {
+    setCollapsedGroups((current) =>
+      current.includes(group) ? current.filter((item) => item !== group) : [...current, group],
+    );
+  };
+
+  const moveGroup = (group: Group, direction: -1 | 1) => {
+    setGroupOrder((current) => {
+      const index = current.indexOf(group);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
+      const next = [...current];
+      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      return next;
+    });
+  };
+
   const handleImage = async (id: string, file?: File) => {
     if (!file || !file.type.startsWith("image/")) return;
     setUploadingIds((current) => [...new Set([...current, id])]);
@@ -604,16 +655,12 @@ function App() {
             ]}
           </Select>
           <Select label="Grupo" value={groupFilter} onChange={setGroupFilter}>
-            {["Todos", ...groups]}
+            {["Todos", ...boardGroups]}
           </Select>
         </div>
         <button
           className="primary"
-          onClick={() => {
-            setDraftGroup(groupFilter !== "Todos" ? groupFilter : "MOMENTOS");
-            setPanelMode("create");
-            setPanelOpen(true);
-          }}
+          onClick={() => openCreateRequest()}
         >
           <Plus size={17} />
           New request
@@ -621,32 +668,87 @@ function App() {
       </section>
 
       <div className="workspace">
+        <section className="board-tools">
+          <label>
+            <span>Nueva seccion</span>
+            <input
+              value={newGroupName}
+              onChange={(event) => setNewGroupName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") createGroup();
+              }}
+              placeholder="Ej. NUEVO MOMENTO"
+            />
+          </label>
+          <button className="secondary" onClick={createGroup}>
+            <Plus size={16} />
+            Crear seccion
+          </button>
+        </section>
         <section className="board">
-          {groups.map((group) => {
+          {boardGroups.map((group) => {
             const groupRequests = filteredRequests.filter((request) => request.group === group);
-            if (groupRequests.length === 0) return null;
+            const hasAnyInGroup = requests.some((request) => request.group === group);
+            const shouldShowEmpty =
+              groupFilter === group ||
+              (!hasAnyInGroup && query === "" && statusFilter === "Todos");
+            if (groupRequests.length === 0 && !shouldShowEmpty) return null;
+            const isCollapsed = collapsedGroups.includes(group);
+            const groupIndex = groupOrder.indexOf(group);
 
             return (
-              <section className="group-section" key={group}>
+              <section className={`group-section ${isCollapsed ? "collapsed" : ""}`} key={group}>
                 <div className="group-title">
+                  <button
+                    className="collapse-button"
+                    onClick={() => toggleGroup(group)}
+                    aria-label={isCollapsed ? "Expandir seccion" : "Minimizar seccion"}
+                  >
+                    <ChevronDown size={18} />
+                  </button>
                   <h2>{group}</h2>
                   <span>{groupRequests.length} assets</span>
+                  <div className="group-actions">
+                    <button disabled={groupIndex <= 0} onClick={() => moveGroup(group, -1)}>
+                      Subir
+                    </button>
+                    <button
+                      disabled={groupIndex < 0 || groupIndex >= groupOrder.length - 1}
+                      onClick={() => moveGroup(group, 1)}
+                    >
+                      Bajar
+                    </button>
+                    <button onClick={() => openCreateRequest(group)}>Nueva solicitud</button>
+                  </div>
                 </div>
 
-                <div className="card-grid">
-                  {groupRequests.map((request) => (
-                    <PhotoCard
-                      key={request.id}
-                      request={request}
-                      selected={request.id === selectedId}
-                      onSelect={() => openDetail(request.id)}
-                      onApprove={() => updateRequest(request.id, { status: "Aprobada" })}
-                      onChangeRequest={() => requestChanges(request.id)}
-                      onImage={(file) => handleImage(request.id, file)}
-                      isUploading={uploadingIds.includes(request.id)}
-                    />
-                  ))}
-                </div>
+                {!isCollapsed ? (
+                  groupRequests.length > 0 ? (
+                    <div className="card-grid">
+                      {groupRequests.map((request) => (
+                        <PhotoCard
+                          key={request.id}
+                          request={request}
+                          selected={request.id === selectedId}
+                          onSelect={() => openDetail(request.id)}
+                          onRename={(title) => updateRequest(request.id, { title })}
+                          onApprove={() => updateRequest(request.id, { status: "Aprobada" })}
+                          onChangeRequest={() => requestChanges(request.id)}
+                          onImage={(file) => handleImage(request.id, file)}
+                          isUploading={uploadingIds.includes(request.id)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="empty-group">
+                      <p>Esta seccion todavia no tiene solicitudes.</p>
+                      <button className="secondary" onClick={() => openCreateRequest(group)}>
+                        <Plus size={16} />
+                        Crear solicitud
+                      </button>
+                    </div>
+                  )
+                ) : null}
               </section>
             );
           })}
@@ -1041,6 +1143,7 @@ function PhotoCard({
   request,
   selected,
   onSelect,
+  onRename,
   onApprove,
   onChangeRequest,
   onImage,
@@ -1049,11 +1152,25 @@ function PhotoCard({
   request: PhotoRequest;
   selected: boolean;
   onSelect: () => void;
+  onRename: (title: string) => void;
   onApprove: () => void;
   onChangeRequest: () => void;
   onImage: (file?: File) => void;
   isUploading: boolean;
 }) {
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(request.title);
+
+  useEffect(() => {
+    setDraftTitle(request.title);
+  }, [request.title]);
+
+  const saveTitle = () => {
+    const nextTitle = draftTitle.trim();
+    if (nextTitle && nextTitle !== request.title) onRename(nextTitle);
+    setIsEditingTitle(false);
+  };
+
   return (
     <article className={`photo-card ${selected ? "selected" : ""}`} onClick={onSelect}>
       <div className="photo-frame">
@@ -1067,7 +1184,35 @@ function PhotoCard({
       </div>
 
       <div className="card-body">
-        <h3>{request.title}</h3>
+        {isEditingTitle ? (
+          <div className="title-editor" onClick={(event) => event.stopPropagation()}>
+            <input
+              value={draftTitle}
+              onChange={(event) => setDraftTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") saveTitle();
+                if (event.key === "Escape") {
+                  setDraftTitle(request.title);
+                  setIsEditingTitle(false);
+                }
+              }}
+              autoFocus
+            />
+            <button onClick={saveTitle}>Guardar</button>
+          </div>
+        ) : (
+          <div className="card-title-row">
+            <h3>{request.title}</h3>
+            <button
+              onClick={(event) => {
+                event.stopPropagation();
+                setIsEditingTitle(true);
+              }}
+            >
+              Editar
+            </button>
+          </div>
+        )}
         <div className="channel-list">
           {request.channels.map((channel) => (
             <span key={channel}>{channel}</span>
