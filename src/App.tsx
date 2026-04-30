@@ -208,6 +208,13 @@ function App() {
   const [isLoading, setIsLoading] = useState(hasSupabaseConfig);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [uploadingIds, setUploadingIds] = useState<string[]>([]);
+  const [activeUser, setActiveUser] = useState(() => {
+    try {
+      return window.localStorage.getItem("ok-foto-active-user") || "Admin";
+    } catch {
+      return "Admin";
+    }
+  });
   const [groupOrder, setGroupOrder] = useState<Group[]>(() => {
     try {
       const stored = window.localStorage.getItem("ok-foto-group-order");
@@ -229,6 +236,10 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem("ok-foto-group-order", JSON.stringify(groupOrder));
   }, [groupOrder]);
+
+  useEffect(() => {
+    window.localStorage.setItem("ok-foto-active-user", activeUser.trim() || "Admin");
+  }, [activeUser]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -390,6 +401,51 @@ function App() {
     }
   };
 
+  const recordActivity = async (id: string, text: string) => {
+    const author = activeUser.trim() || "Admin";
+    const createdAt = new Date().toISOString();
+
+    setRequests((current) =>
+      current.map((request) =>
+        request.id === id
+          ? {
+              ...request,
+              comments: [
+                ...(request.comments ?? []),
+                {
+                  id: Date.now(),
+                  author,
+                  text,
+                  createdAt: "Recien",
+                },
+              ],
+              notes: text,
+              updatedAt: "Comentado recien",
+            }
+          : request,
+      ),
+    );
+
+    if (supabase && !id.startsWith("seed-") && !id.startsWith("local-")) {
+      const { error } = await supabase.from("ok_foto_comments").insert({
+        request_id: id,
+        author,
+        body: text,
+        created_at: createdAt,
+      });
+
+      if (error) {
+        console.error(error);
+        setSyncError("No se pudo guardar la actividad en Supabase.");
+      }
+    }
+  };
+
+  const updateStatus = async (id: string, status: Status) => {
+    await updateRequest(id, { status });
+    await recordActivity(id, `Marco el estado como "${status}".`);
+  };
+
   const addRequest = async () => {
     const title = draftTitle.trim() || "Nueva solicitud";
     const localId = `local-${Date.now()}`;
@@ -513,6 +569,7 @@ function App() {
         image: imageUrl,
         updatedAt: "Actualizado recien",
       });
+      await recordActivity(id, file.name ? `Subio la foto "${file.name}".` : "Subio una foto.");
     } finally {
       setUploadingIds((current) => current.filter((uploadingId) => uploadingId !== id));
     }
@@ -526,7 +583,7 @@ function App() {
   };
 
   const requestChanges = (id: string) => {
-    updateRequest(id, { status: "Pedido de cambios" });
+    updateStatus(id, "Pedido de cambios");
     openDetail(id, true);
   };
 
@@ -534,43 +591,7 @@ function App() {
     const text = commentDraft.trim();
     if (!text) return;
 
-    const createdAt = new Date().toISOString();
-
-    setRequests((current) =>
-      current.map((request) =>
-        request.id === id
-          ? {
-              ...request,
-              comments: [
-                ...(request.comments ?? []),
-                {
-                  id: Date.now(),
-                  author: "Admin",
-                  text,
-                  createdAt: "Recien",
-                },
-              ],
-              notes: text,
-              updatedAt: "Comentado recien",
-            }
-          : request,
-      ),
-    );
-
-    if (supabase && !id.startsWith("seed-") && !id.startsWith("local-")) {
-      const { error } = await supabase.from("ok_foto_comments").insert({
-        request_id: id,
-        author: "Admin",
-        body: text,
-        created_at: createdAt,
-      });
-
-      if (error) {
-        console.error(error);
-        setSyncError("No se pudo guardar el comentario en Supabase.");
-      }
-    }
-
+    await recordActivity(id, text);
     setCommentDraft("");
   };
 
@@ -639,6 +660,15 @@ function App() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Buscar foto..."
+          />
+        </label>
+
+        <label className="user-field">
+          <span>Usuario</span>
+          <input
+            value={activeUser}
+            onChange={(event) => setActiveUser(event.target.value)}
+            placeholder="Tu nombre"
           />
         </label>
       </header>
@@ -776,7 +806,7 @@ function App() {
                           selected={request.id === selectedId}
                           onSelect={() => openDetail(request.id)}
                           onRename={(title) => updateRequest(request.id, { title })}
-                          onApprove={() => updateRequest(request.id, { status: "Aprobada" })}
+                          onApprove={() => updateStatus(request.id, "Aprobada")}
                           onChangeRequest={() => requestChanges(request.id)}
                           onImage={(file) => handleImage(request.id, file)}
                           isUploading={uploadingIds.includes(request.id)}
@@ -830,6 +860,7 @@ function App() {
             onImage={(file) => handleImage(selected.id, file)}
             isUploading={uploadingIds.includes(selected.id)}
             onUpdate={(patch) => updateRequest(selected.id, patch)}
+            onStatusChange={(status) => updateStatus(selected.id, status)}
           />
         )}
       </aside>
@@ -1006,6 +1037,7 @@ function DetailPanel({
   onImage,
   isUploading,
   onUpdate,
+  onStatusChange,
 }: {
   selected: PhotoRequest;
   commentDraft: string;
@@ -1020,6 +1052,7 @@ function DetailPanel({
   onImage: (file?: File) => void;
   isUploading: boolean;
   onUpdate: (patch: Partial<PhotoRequest>) => void;
+  onStatusChange: (status: Status) => void;
 }) {
   const commentRef = useRef<HTMLTextAreaElement>(null);
 
@@ -1146,16 +1179,16 @@ function DetailPanel({
         </section>
 
         <div className="detail-actions three">
-          <button className="secondary" onClick={() => onUpdate({ status: "Pendiente" })}>
+          <button className="secondary" onClick={() => onStatusChange("Pendiente")}>
             Pendiente
           </button>
-          <button className="danger" onClick={() => onUpdate({ status: "Pedido de cambios" })}>
+          <button className="danger" onClick={() => onStatusChange("Pedido de cambios")}>
             Pedido de cambios
           </button>
-          <button className="orange" onClick={() => onUpdate({ status: "Cambios realizados" })}>
+          <button className="orange" onClick={() => onStatusChange("Cambios realizados")}>
             Cambios realizados
           </button>
-          <button className="approve" onClick={() => onUpdate({ status: "Aprobada" })}>
+          <button className="approve" onClick={() => onStatusChange("Aprobada")}>
             Aprobar
           </button>
         </div>

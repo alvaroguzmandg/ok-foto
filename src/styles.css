@@ -37,7 +37,7 @@ button {
   top: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: minmax(170px, auto) minmax(260px, 440px);
+  grid-template-columns: minmax(170px, auto) minmax(240px, 440px) minmax(160px, 220px);
   gap: 22px;
   align-items: center;
   justify-content: space-between;
@@ -103,6 +103,31 @@ button {
   outline: 0;
   background: transparent;
   color: #111827;
+}
+
+.user-field {
+  display: grid;
+  gap: 5px;
+}
+
+.user-field span {
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.user-field input {
+  min-width: 0;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid #dfe3ea;
+  outline: 0;
+  background: #fff;
+  padding: 0 11px;
+  color: #111827;
+  font-weight: 700;
 }
 
 .campaign-bar {
