@@ -892,6 +892,7 @@ function App() {
         ) : (
           <ActivityView
             items={activityItems}
+            lastSeenAt={lastActivitySeenAt}
             onOpenRequest={(requestId) => {
               openDetail(requestId);
               setViewMode("board");
@@ -1001,11 +1002,22 @@ function Metric({
 
 function ActivityView({
   items,
+  lastSeenAt,
   onOpenRequest,
 }: {
   items: Array<CommentItem & { requestId: string; requestTitle: string; requestGroup: string }>;
+  lastSeenAt: number;
   onOpenRequest: (requestId: string) => void;
 }) {
+  const unreadItems = items.filter((item) => {
+    const timestamp = item.createdAtRaw ? new Date(item.createdAtRaw).getTime() : item.id;
+    return timestamp > lastSeenAt;
+  });
+  const readItems = items.filter((item) => {
+    const timestamp = item.createdAtRaw ? new Date(item.createdAtRaw).getTime() : item.id;
+    return timestamp <= lastSeenAt;
+  });
+
   return (
     <section className="activity-view">
       <div className="activity-header">
@@ -1020,21 +1032,43 @@ function ActivityView({
         <div className="activity-empty">Todavia no hay actividad registrada.</div>
       ) : (
         <div className="activity-list">
-          {items.map((item) => (
-            <article className="activity-item" key={`${item.requestId}-${item.id}-${item.text}`}>
-              <div className="activity-meta">
-                <strong>{item.author}</strong>
-                <span>{item.createdAt}</span>
-              </div>
-              <p>{item.text}</p>
-              <button onClick={() => onOpenRequest(item.requestId)}>
-                {item.requestTitle}
-                <span>{item.requestGroup}</span>
-              </button>
-            </article>
-          ))}
+          {unreadItems.length > 0 ? (
+            <ActivitySection title="No leido" items={unreadItems} onOpenRequest={onOpenRequest} />
+          ) : null}
+          {readItems.length > 0 ? (
+            <ActivitySection title="Leido" items={readItems} onOpenRequest={onOpenRequest} />
+          ) : null}
         </div>
       )}
+    </section>
+  );
+}
+
+function ActivitySection({
+  title,
+  items,
+  onOpenRequest,
+}: {
+  title: string;
+  items: Array<CommentItem & { requestId: string; requestTitle: string; requestGroup: string }>;
+  onOpenRequest: (requestId: string) => void;
+}) {
+  return (
+    <section className="activity-section">
+      <h3>{title}</h3>
+      {items.map((item) => (
+        <article className="activity-item" key={`${item.requestId}-${item.id}-${item.text}`}>
+          <div className="activity-meta">
+            <strong>{item.author}</strong>
+            <span>{item.createdAt}</span>
+          </div>
+          <p>{item.text}</p>
+          <button onClick={() => onOpenRequest(item.requestId)}>
+            {item.requestTitle}
+            <span>{item.requestGroup}</span>
+          </button>
+        </article>
+      ))}
     </section>
   );
 }
