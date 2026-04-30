@@ -228,6 +228,13 @@ function App() {
   });
   const [collapsedGroups, setCollapsedGroups] = useState<Group[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
+  const [lastActivitySeenAt, setLastActivitySeenAt] = useState(() => {
+    try {
+      return Number(window.localStorage.getItem("ok-foto-last-activity-seen-at") ?? 0);
+    } catch {
+      return 0;
+    }
+  });
 
   const selected = requests.find((request) => request.id === selectedId) ?? requests[0];
 
@@ -253,6 +260,13 @@ function App() {
       });
   }, [requests]);
 
+  const unreadActivityCount = useMemo(() => {
+    return activityItems.filter((item) => {
+      const timestamp = item.createdAtRaw ? new Date(item.createdAtRaw).getTime() : item.id;
+      return timestamp > lastActivitySeenAt;
+    }).length;
+  }, [activityItems, lastActivitySeenAt]);
+
   useEffect(() => {
     window.localStorage.setItem("ok-foto-group-order", JSON.stringify(groupOrder));
   }, [groupOrder]);
@@ -260,6 +274,13 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem("ok-foto-active-user", activeUser.trim() || "Admin");
   }, [activeUser]);
+
+  useEffect(() => {
+    if (viewMode !== "activity") return;
+    const nextSeenAt = Date.now();
+    setLastActivitySeenAt(nextSeenAt);
+    window.localStorage.setItem("ok-foto-last-activity-seen-at", String(nextSeenAt));
+  }, [viewMode, activityItems.length]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -751,6 +772,9 @@ function App() {
               onClick={() => setViewMode("activity")}
             >
               Actividad
+              {unreadActivityCount > 0 ? (
+                <span className="notification-badge">{unreadActivityCount}</span>
+              ) : null}
             </button>
           </div>
           <Select label="Estado" value={statusFilter} onChange={setStatusFilter}>

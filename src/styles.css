@@ -164,6 +164,7 @@ button {
 }
 
 .view-tabs button {
+  position: relative;
   min-height: 38px;
   border: 0;
   background: transparent;
@@ -175,6 +176,23 @@ button {
 .view-tabs button.active {
   background: #2f7d75;
   color: #fff;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #d6453d;
+  color: #fff;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 900;
 }
 
 .select {
