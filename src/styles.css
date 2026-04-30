@@ -157,6 +157,26 @@ button {
   justify-content: flex-end;
 }
 
+.view-tabs {
+  display: inline-flex;
+  border: 1px solid #dfe3ea;
+  background: #fff;
+}
+
+.view-tabs button {
+  min-height: 38px;
+  border: 0;
+  background: transparent;
+  color: #4b5563;
+  padding: 0 13px;
+  font-weight: 850;
+}
+
+.view-tabs button.active {
+  background: #2f7d75;
+  color: #fff;
+}
+
 .select {
   position: relative;
   display: flex;
@@ -387,6 +407,102 @@ button {
 .empty-group p {
   margin: 0;
   color: #6b7280;
+}
+
+.activity-view {
+  display: grid;
+  gap: 16px;
+  border-top: 5px solid #d7e7e4;
+  background: #fff;
+  padding: 20px;
+}
+
+.activity-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #edf0f4;
+  padding-bottom: 14px;
+}
+
+.activity-header span {
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.activity-header h2 {
+  margin: 4px 0 0;
+  color: #111827;
+}
+
+.activity-header strong {
+  color: #4b5563;
+  font-size: 13px;
+}
+
+.activity-empty {
+  border: 1px dashed #c9d1dd;
+  color: #6b7280;
+  padding: 22px;
+}
+
+.activity-list {
+  display: grid;
+  gap: 10px;
+}
+
+.activity-item {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) minmax(180px, 280px);
+  gap: 16px;
+  align-items: center;
+  border: 1px solid #e1e6ee;
+  background: #fbfcfd;
+  padding: 14px;
+}
+
+.activity-meta {
+  display: grid;
+  gap: 4px;
+}
+
+.activity-meta strong {
+  color: #1f2937;
+}
+
+.activity-meta span {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.activity-item p {
+  margin: 0;
+  color: #303949;
+  line-height: 1.4;
+}
+
+.activity-item button {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  color: #1f2937;
+  padding: 10px;
+  text-align: left;
+  font-weight: 850;
+}
+
+.activity-item button span {
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .card-grid {

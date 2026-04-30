@@ -39,6 +39,7 @@ type CommentItem = {
   author: string;
   text: string;
   createdAt: string;
+  createdAtRaw?: string;
   resolved?: boolean;
 };
 
@@ -184,6 +185,7 @@ function mapRowsToRequests(
         author: comment.author ?? "Admin",
         text: comment.body,
         createdAt: formatDate(comment.created_at),
+        createdAtRaw: comment.created_at ?? undefined,
         resolved: Boolean(comment.resolved),
       })),
   }));
@@ -197,6 +199,7 @@ function App() {
   const [groupFilter, setGroupFilter] = useState("Todos");
   const [query, setQuery] = useState("");
   const [panelMode, setPanelMode] = useState<"detail" | "create">("detail");
+  const [viewMode, setViewMode] = useState<"board" | "activity">("board");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftGroup, setDraftGroup] = useState<Group>("MOMENTOS");
   const [draftUrl, setDraftUrl] = useState("");
@@ -232,6 +235,23 @@ function App() {
     const requestGroups = Array.from(new Set(requests.map((request) => request.group)));
     return [...groupOrder, ...requestGroups.filter((group) => !groupOrder.includes(group))];
   }, [groupOrder, requests]);
+
+  const activityItems = useMemo(() => {
+    return requests
+      .flatMap((request) =>
+        (request.comments ?? []).map((comment) => ({
+          ...comment,
+          requestId: request.id,
+          requestTitle: request.title,
+          requestGroup: request.group,
+        })),
+      )
+      .sort((a, b) => {
+        const dateA = a.createdAtRaw ? new Date(a.createdAtRaw).getTime() : a.id;
+        const dateB = b.createdAtRaw ? new Date(b.createdAtRaw).getTime() : b.id;
+        return dateB - dateA;
+      });
+  }, [requests]);
 
   useEffect(() => {
     window.localStorage.setItem("ok-foto-group-order", JSON.stringify(groupOrder));
@@ -417,6 +437,7 @@ function App() {
                   author,
                   text,
                   createdAt: "Recien",
+                  createdAtRaw: createdAt,
                 },
               ],
               notes: text,
@@ -718,6 +739,20 @@ function App() {
         </section>
 
         <div className="filters">
+          <div className="view-tabs">
+            <button
+              className={viewMode === "board" ? "active" : ""}
+              onClick={() => setViewMode("board")}
+            >
+              Board
+            </button>
+            <button
+              className={viewMode === "activity" ? "active" : ""}
+              onClick={() => setViewMode("activity")}
+            >
+              Actividad
+            </button>
+          </div>
           <Select label="Estado" value={statusFilter} onChange={setStatusFilter}>
             {[
               "Todos",
@@ -742,91 +777,103 @@ function App() {
       </section>
 
       <div className="workspace">
-        <section className="board-tools">
-          <label>
-            <span>Nueva seccion</span>
-            <input
-              value={newGroupName}
-              onChange={(event) => setNewGroupName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") createGroup();
-              }}
-              placeholder="Ej. NUEVO MOMENTO"
-            />
-          </label>
-          <button className="secondary" onClick={createGroup}>
-            <Plus size={16} />
-            Crear seccion
-          </button>
-        </section>
-        <section className="board">
-          {boardGroups.map((group) => {
-            const groupRequests = filteredRequests.filter((request) => request.group === group);
-            const hasAnyInGroup = requests.some((request) => request.group === group);
-            const shouldShowEmpty =
-              groupFilter === group ||
-              (!hasAnyInGroup && query === "" && statusFilter === "Todos");
-            if (groupRequests.length === 0 && !shouldShowEmpty) return null;
-            const isCollapsed = collapsedGroups.includes(group);
-            const groupIndex = groupOrder.indexOf(group);
+        {viewMode === "board" ? (
+          <>
+            <section className="board-tools">
+              <label>
+                <span>Nueva seccion</span>
+                <input
+                  value={newGroupName}
+                  onChange={(event) => setNewGroupName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") createGroup();
+                  }}
+                  placeholder="Ej. NUEVO MOMENTO"
+                />
+              </label>
+              <button className="secondary" onClick={createGroup}>
+                <Plus size={16} />
+                Crear seccion
+              </button>
+            </section>
+            <section className="board">
+              {boardGroups.map((group) => {
+                const groupRequests = filteredRequests.filter((request) => request.group === group);
+                const hasAnyInGroup = requests.some((request) => request.group === group);
+                const shouldShowEmpty =
+                  groupFilter === group ||
+                  (!hasAnyInGroup && query === "" && statusFilter === "Todos");
+                if (groupRequests.length === 0 && !shouldShowEmpty) return null;
+                const isCollapsed = collapsedGroups.includes(group);
+                const groupIndex = groupOrder.indexOf(group);
 
-            return (
-              <section className={`group-section ${isCollapsed ? "collapsed" : ""}`} key={group}>
-                <div className="group-title">
-                  <button
-                    className="collapse-button"
-                    onClick={() => toggleGroup(group)}
-                    aria-label={isCollapsed ? "Expandir seccion" : "Minimizar seccion"}
-                  >
-                    <ChevronDown size={18} />
-                  </button>
-                  <h2>{group}</h2>
-                  <span>{groupRequests.length} assets</span>
-                  <div className="group-actions">
-                    <button disabled={groupIndex <= 0} onClick={() => moveGroup(group, -1)}>
-                      Subir
-                    </button>
-                    <button
-                      disabled={groupIndex < 0 || groupIndex >= groupOrder.length - 1}
-                      onClick={() => moveGroup(group, 1)}
-                    >
-                      Bajar
-                    </button>
-                    <button onClick={() => openCreateRequest(group)}>Nueva solicitud</button>
-                  </div>
-                </div>
-
-                {!isCollapsed ? (
-                  groupRequests.length > 0 ? (
-                    <div className="card-grid">
-                      {groupRequests.map((request) => (
-                        <PhotoCard
-                          key={request.id}
-                          request={request}
-                          selected={request.id === selectedId}
-                          onSelect={() => openDetail(request.id)}
-                          onRename={(title) => updateRequest(request.id, { title })}
-                          onApprove={() => updateStatus(request.id, "Aprobada")}
-                          onChangeRequest={() => requestChanges(request.id)}
-                          onImage={(file) => handleImage(request.id, file)}
-                          isUploading={uploadingIds.includes(request.id)}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="empty-group">
-                      <p>Esta seccion todavia no tiene solicitudes.</p>
-                      <button className="secondary" onClick={() => openCreateRequest(group)}>
-                        <Plus size={16} />
-                        Crear solicitud
+                return (
+                  <section className={`group-section ${isCollapsed ? "collapsed" : ""}`} key={group}>
+                    <div className="group-title">
+                      <button
+                        className="collapse-button"
+                        onClick={() => toggleGroup(group)}
+                        aria-label={isCollapsed ? "Expandir seccion" : "Minimizar seccion"}
+                      >
+                        <ChevronDown size={18} />
                       </button>
+                      <h2>{group}</h2>
+                      <span>{groupRequests.length} assets</span>
+                      <div className="group-actions">
+                        <button disabled={groupIndex <= 0} onClick={() => moveGroup(group, -1)}>
+                          Subir
+                        </button>
+                        <button
+                          disabled={groupIndex < 0 || groupIndex >= groupOrder.length - 1}
+                          onClick={() => moveGroup(group, 1)}
+                        >
+                          Bajar
+                        </button>
+                        <button onClick={() => openCreateRequest(group)}>Nueva solicitud</button>
+                      </div>
                     </div>
-                  )
-                ) : null}
-              </section>
-            );
-          })}
-        </section>
+
+                    {!isCollapsed ? (
+                      groupRequests.length > 0 ? (
+                        <div className="card-grid">
+                          {groupRequests.map((request) => (
+                            <PhotoCard
+                              key={request.id}
+                              request={request}
+                              selected={request.id === selectedId}
+                              onSelect={() => openDetail(request.id)}
+                              onRename={(title) => updateRequest(request.id, { title })}
+                              onApprove={() => updateStatus(request.id, "Aprobada")}
+                              onChangeRequest={() => requestChanges(request.id)}
+                              onImage={(file) => handleImage(request.id, file)}
+                              isUploading={uploadingIds.includes(request.id)}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="empty-group">
+                          <p>Esta seccion todavia no tiene solicitudes.</p>
+                          <button className="secondary" onClick={() => openCreateRequest(group)}>
+                            <Plus size={16} />
+                            Crear solicitud
+                          </button>
+                        </div>
+                      )
+                    ) : null}
+                  </section>
+                );
+              })}
+            </section>
+          </>
+        ) : (
+          <ActivityView
+            items={activityItems}
+            onOpenRequest={(requestId) => {
+              openDetail(requestId);
+              setViewMode("board");
+            }}
+          />
+        )}
       </div>
 
       {panelOpen ? <button className="drawer-scrim" onClick={() => setPanelOpen(false)} /> : null}
@@ -925,6 +972,46 @@ function Metric({
       <span>{label}</span>
       <strong>{value}</strong>
     </button>
+  );
+}
+
+function ActivityView({
+  items,
+  onOpenRequest,
+}: {
+  items: Array<CommentItem & { requestId: string; requestTitle: string; requestGroup: string }>;
+  onOpenRequest: (requestId: string) => void;
+}) {
+  return (
+    <section className="activity-view">
+      <div className="activity-header">
+        <div>
+          <span>Seguimiento</span>
+          <h2>Actividad reciente</h2>
+        </div>
+        <strong>{items.length} movimientos</strong>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="activity-empty">Todavia no hay actividad registrada.</div>
+      ) : (
+        <div className="activity-list">
+          {items.map((item) => (
+            <article className="activity-item" key={`${item.requestId}-${item.id}-${item.text}`}>
+              <div className="activity-meta">
+                <strong>{item.author}</strong>
+                <span>{item.createdAt}</span>
+              </div>
+              <p>{item.text}</p>
+              <button onClick={() => onOpenRequest(item.requestId)}>
+                {item.requestTitle}
+                <span>{item.requestGroup}</span>
+              </button>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
