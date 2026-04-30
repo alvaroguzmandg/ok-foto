@@ -581,6 +581,50 @@ function App() {
     cambios: requests.filter((request) => request.status === "Pedido de cambios").length,
   };
 
+  const navigateRequest = (direction: -1 | 1) => {
+    const list = previewImage
+      ? filteredRequests.filter((request) => request.image)
+      : filteredRequests;
+    if (list.length === 0) return;
+
+    const currentIndex = Math.max(
+      0,
+      list.findIndex((request) => request.id === selectedId),
+    );
+    const nextIndex = (currentIndex + direction + list.length) % list.length;
+    const nextRequest = list[nextIndex];
+    setSelectedId(nextRequest.id);
+    setPanelMode("detail");
+    setPanelOpen(true);
+    if (previewImage) setPreviewImage(nextRequest.image ?? null);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+
+      if (event.key === "Escape") {
+        if (previewImage) {
+          setPreviewImage(null);
+          return;
+        }
+        if (panelOpen) setPanelOpen(false);
+      }
+
+      if (isTyping || (!panelOpen && !previewImage)) return;
+
+      if (event.key === "ArrowRight") navigateRequest(1);
+      if (event.key === "ArrowLeft") navigateRequest(-1);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [filteredRequests, panelOpen, previewImage, selectedId]);
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -781,6 +825,8 @@ function App() {
             onAddComment={() => addComment(selected.id)}
             onClose={() => setPanelOpen(false)}
             onPreview={() => selected.image && setPreviewImage(selected.image)}
+            onPrevious={() => navigateRequest(-1)}
+            onNext={() => navigateRequest(1)}
             onImage={(file) => handleImage(selected.id, file)}
             isUploading={uploadingIds.includes(selected.id)}
             onUpdate={(patch) => updateRequest(selected.id, patch)}
@@ -793,7 +839,13 @@ function App() {
           <button className="close preview-close" onClick={() => setPreviewImage(null)}>
             <X size={20} />
           </button>
+          <button className="preview-nav previous" onClick={() => navigateRequest(-1)}>
+            Anterior
+          </button>
           <img src={previewImage} alt="Previsualizacion ampliada" />
+          <button className="preview-nav next" onClick={() => navigateRequest(1)}>
+            Siguiente
+          </button>
         </div>
       ) : null}
     </main>
@@ -949,6 +1001,8 @@ function DetailPanel({
   onAddComment,
   onClose,
   onPreview,
+  onPrevious,
+  onNext,
   onImage,
   isUploading,
   onUpdate,
@@ -961,6 +1015,8 @@ function DetailPanel({
   onAddComment: () => void;
   onClose: () => void;
   onPreview: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
   onImage: (file?: File) => void;
   isUploading: boolean;
   onUpdate: (patch: Partial<PhotoRequest>) => void;
@@ -988,6 +1044,10 @@ function DetailPanel({
       </div>
 
       <div className="detail-content">
+        <div className="drawer-nav">
+          <button onClick={onPrevious}>Anterior</button>
+          <button onClick={onNext}>Siguiente</button>
+        </div>
         <StatusBadge status={selected.status} />
         <h1>{selected.title}</h1>
         <p>{selected.group}</p>

@@ -637,13 +637,17 @@ button {
   position: relative;
   display: grid;
   place-items: center;
-  min-height: 390px;
-  padding: 62px 24px 24px;
+  height: clamp(260px, 38vh, 420px);
+  min-height: 0;
+  overflow: hidden;
+  padding: 58px 20px 20px;
   background: #111719;
 }
 
 .detail-media img {
-  max-height: 520px;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
   object-fit: contain;
   background: #0e1417;
 }
@@ -653,6 +657,20 @@ button {
   gap: 14px;
   align-content: start;
   padding: 22px 28px 28px;
+}
+
+.drawer-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.drawer-nav button {
+  min-height: 38px;
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  color: #3d4656;
+  font-weight: 850;
 }
 
 .detail-content h1 {
@@ -1032,6 +1050,27 @@ button {
 
 .preview-close {
   position: fixed;
+}
+
+.preview-nav {
+  position: fixed;
+  top: 50%;
+  z-index: 72;
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  padding: 0 16px;
+  font-weight: 850;
+  transform: translateY(-50%);
+}
+
+.preview-nav.previous {
+  left: 24px;
+}
+
+.preview-nav.next {
+  right: 24px;
 }
 
 .danger {
